@@ -29,6 +29,22 @@ footer{
     font-weight: bold;
 }
 
+@keyframes icons-moveUp {
+    0% {
+        transform: translateY(0);
+    }
+    50%{
+        transform: translateY(-10px);
+    }
+    100%{
+        transform: translateY(0);
+    }
+}
+
 .footer-icons__img{
     width: 30px;
+}
+
+.footer-icons:hover .footer-icons__img{
+    animation: 1s icons-moveUp;
 }
