@@ -1,9 +1,11 @@
-from fastapi import FastAPI, UploadFile, Form, Response
+from fastapi import FastAPI, UploadFile, Form, Response, Depends
 from fastapi.responses import JSONResponse
 from fastapi.encoders import jsonable_encoder
 from fastapi.staticfiles import StaticFiles
 from typing import Annotated
 import sqlite3
+from fastapi_login import LoginManager
+from fastapi_login.exceptions import InvalidCredentialsException
 
 con = sqlite3.connect("db.db", check_same_thread=False)
 cur = con.cursor()
@@ -22,6 +24,47 @@ cur.execute(f"""
 
 app = FastAPI()
 
+SECRET = "super-coding"
+manager = LoginManager(SECRET, "/login")
+
+@manager.user_loader()
+def query_user(user_id: str):
+    con.row_factory = sqlite3.Row
+    cur = con.cursor()
+    user = cur.execute(
+                       "SELECT * FROM users WHERE id = ?",
+                       (user_id,)
+                       ).fetchone()
+    return user
+
+# @manager.user_loader()
+@app.post("/login")
+def login(id: Annotated[str, Form()], 
+            password:Annotated[str, Form()]):
+    user = query_user(id)
+    if not user:
+        raise InvalidCredentialsException
+    elif password != user["password"]:
+        raise InvalidCredentialsException
+    
+    access_token = manager.create_access_token(data={
+        "sub": user["id"]
+    })
+    
+    return {"access_token": access_token}
+
+@app.post("/signup")
+def signup(id: Annotated[str, Form()], 
+           password:Annotated[str, Form()],
+           name: Annotated[str, Form()],
+           email: Annotated[str, Form()]):
+    cur.execute(f"""
+                INSERT INTO users(id, name, email, password)
+                VALUES ("{id}", "{name}", "{email}", "{password}")
+                """)
+    con.commit()
+    return "200"
+
 @app.post("/items")
 async def create_item(image: UploadFile, 
                 title: Annotated[str, Form()], 
@@ -37,8 +80,9 @@ async def create_item(image: UploadFile,
     con.commit()
     return "200"
 
+# 
 @app.get("/items")
-async def get_items():
+async def get_items(user=Depends(manager)):
     con.row_factory = sqlite3.Row
     cur = con.cursor()
     rows = cur.execute(f"""
@@ -53,17 +97,5 @@ async def get_image(item_id):
                               SELECT image from items WHERE id = {item_id}
                               """).fetchone()[0]
     return Response(content = bytes.fromhex(image_bytes), media_type="image/*")
-
-@app.post("/signup")
-def signup(id: Annotated[str, Form()], 
-           password:Annotated[str, Form()],
-           name: Annotated[str, Form()],
-           email: Annotated[str, Form()]):
-    cur.execute(f"""
-                INSERT INTO users(id, name, email, password)
-                VALUES ("{id}", "{name}", "{email}", "{password}")
-                """)
-    con.commit()
-    return "200"
 
 app.mount("/", StaticFiles(directory="frontend", html=True), name="frontend")
